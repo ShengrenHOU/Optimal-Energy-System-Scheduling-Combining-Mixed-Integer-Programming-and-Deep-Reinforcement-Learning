@@ -1,12 +1,44 @@
 # ------------------------------------------------------------------------
 # Energy management environment for reinforcement learning agents developed by
 # Hou Shengren, TU Delft, h.shengren@tudelft.nl
-import numpy as np
-import pandas as pd 
-import gym
-from gym import spaces 
+from pathlib import Path
 
-from Parameters import battery_parameters,dg_parameters
+import numpy as np
+import pandas as pd
+
+try:
+    import gym
+    from gym import spaces
+except ImportError:  # pragma: no cover - optional dependency
+    class _FallbackEnv:
+        pass
+
+    class _FallbackBox:
+        def __init__(self, low, high, shape, dtype=np.float32):
+            self.shape = shape
+            self.dtype = dtype
+            self.low = np.asarray(low, dtype=dtype)
+            self.high = np.asarray(high, dtype=dtype)
+            if self.low.shape == ():
+                self.low = np.full(shape, self.low.item(), dtype=dtype)
+            else:
+                self.low = self.low.reshape(shape)
+            if self.high.shape == ():
+                self.high = np.full(shape, self.high.item(), dtype=dtype)
+            else:
+                self.high = self.high.reshape(shape)
+
+    class _FallbackSpaces:
+        Box = _FallbackBox
+
+    class _FallbackGym:
+        Env = _FallbackEnv
+
+    gym = _FallbackGym()
+    spaces = _FallbackSpaces()
+
+from Parameters import battery_parameters, dg_parameters
+
 
 class Constant:
 	MONTHS_LEN = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
@@ -79,7 +111,7 @@ class Battery():
     def SOC(self):
         return self.current_capacity
     def reset(self):
-        self.current_capacity=np.random.uniform(0.2,0.8)
+        self.current_capacity=np.random.uniform(self.min_soc,self.max_soc)
 class Grid():
     def __init__(self):
         
@@ -103,6 +135,7 @@ class Grid():
             result.append(item)
         return result 
 class ESSEnv(gym.Env):
+    DATA_DIR = Path(__file__).resolve().parent / "data"
     def __init__(self,**kwargs):
         super(ESSEnv,self).__init__()
         #parameters 
@@ -129,7 +162,12 @@ class ESSEnv(gym.Env):
 
         # define normalized action space 
         self.action_space=spaces.Box(low=-1,high=1,shape=(6,),dtype=np.float32)# seems here doesn't used
-        self.state_space=spaces.Box(low=0,high=1,shape=(9,),dtype=np.float32)
+        self.state_space=spaces.Box(
+            low=np.asarray([0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0], dtype=np.float32),
+            high=np.ones(9, dtype=np.float32),
+            shape=(9,),
+            dtype=np.float32,
+        )
         self.Length_max=24
         self.Price_max=max(self.data_manager.Prices)
         self.Netload_max = max(self.data_manager.Electricity_Consumption)
@@ -237,11 +275,11 @@ class ESSEnv(gym.Env):
     def _load_year_data(self):
         '''this private function is used to load the electricity consumption, pv generation and related prices in a year as 
         a one hour resolution, with the cooperation of class DataProcesser and then all these data are stored in data processor'''
-        pv_df=pd.read_csv('data/PV.csv',sep=';')
+        pv_df=pd.read_csv(self.DATA_DIR / 'PV.csv',sep=';')
         #hourly price data for a year 
-        price_df=pd.read_csv('data/Prices.csv',sep=';')
+        price_df=pd.read_csv(self.DATA_DIR / 'Prices.csv',sep=';')
         # mins electricity consumption data for a year 
-        electricity_df=pd.read_csv('data/H4.csv',sep=';')
+        electricity_df=pd.read_csv(self.DATA_DIR / 'H4.csv',sep=';')
         pv_data=pv_df['P_PV_'].apply(lambda x: x.replace(',','.')).to_numpy(dtype=float)
         price=price_df['Price'].apply(lambda x:x.replace(',','.')).to_numpy(dtype=float)
         electricity=electricity_df['Power'].apply(lambda x:x.replace(',','.')).to_numpy(dtype=float)
@@ -271,4 +309,4 @@ if __name__ == '__main__':
         
     # print(f'total reward{sum(rewards)}')
 
-## after debug, it could work now. 
+## after debug, it could work now.
